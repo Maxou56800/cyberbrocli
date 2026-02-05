@@ -1,0 +1,34 @@
+[project]
+name = "cyberbrocli"
+version = "1.0.0"
+description = "Command-line interface for searching IOCs using the CyberBro API"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "black>=25.11.0",
+    "requests>=2.32.5",
+]
+authors = [
+    { name = "maxou56800" }
+]
+keywords = ["cyberbro", "ioc", "security", "threat-intelligence", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Information Technology",
+    "Intended Audience :: System Administrators",
+    "Topic :: Security",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+
+[project.scripts]
+cyberbrocli = "cyberbrocli:main"
+
+[tool.black]
+line-length = 88
+target-version = ['py39']
+include = '\.pyi?$'
