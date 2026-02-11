@@ -59,8 +59,10 @@ cat > "$wrapper_path" << EOF
 script_dir="$script_dir"
 config_file="$config_dir/config.ini"
 
-# Run the Python script with uv
-uv run --directory "\$script_dir" python3 "\$script_dir/cyberbrocli.py" --config "\$config_file" "\$@"
+# Save current directory, run the script, then return
+original_dir="\$PWD"
+cd "\$script_dir" || exit 1
+uv run python3 cyberbrocli.py --config "\$config_file" -C "\$original_dir" "\$@"
 EOF
 
 chmod +x "$wrapper_path"

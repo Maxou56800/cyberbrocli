@@ -202,7 +202,7 @@ cyberbrocli 1.1.1.1 --exclude virustotal shodan
 cyberbrocli example.com --url http://cyberbro.example.com/api/
 
 # Force fresh analysis (ignore cache)
-cyberbrocli malware.exe --no-cache
+cyberbrocli 99d28e8eef19a4c01ff66c143e6beb6fdd5862c8cf7c2254ed2df5b68b6b4175 --no-cache
 
 # Use custom config file
 cyberbrocli 1.1.1.1 --config /path/to/custom/config.ini

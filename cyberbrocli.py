@@ -183,6 +183,28 @@ class CyberBroClient:
 
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
+    def list_modules(self) -> Optional[List[str]]:
+        """
+        List available modules from the server
+
+        Returns:
+            List of available module names, None if failed
+        """
+        url = f"{self.base_url}/modules"
+        log_verbose(f"GET {url}")
+
+        try:
+            response = self.session.get(url, timeout=10, verify=self.verify_ssl)
+            response.raise_for_status()
+            data = response.json()
+            modules = data.get("modules", [])
+            log_verbose(f"Available modules: {', '.join(modules)}")
+            return modules
+        except requests.exceptions.RequestException as e:
+            log_warning(f"Could not fetch modules from server: {e}")
+            log_verbose("Falling back to local module list")
+            return None
+
     def analyze(
         self, ioc: str, engines: List[str], ignore_cache: bool = False
     ) -> Optional[str]:
@@ -269,24 +291,27 @@ class CyberBroClient:
             return None
 
     def search_ioc(
-        self, ioc: str, engines: List[str], ignore_cache: bool = False
+        self, iocs: List[str], engines: List[str], ignore_cache: bool = False
     ) -> Optional[Dict]:
         """
-        Search IOC and wait for results
+        Search one or more IOCs and wait for results
 
         Args:
-            ioc: The indicator of compromise to search
+            iocs: List of indicators of compromise to search
             engines: List of engine names to use
             ignore_cache: Whether to bypass cache
 
         Returns:
             Analysis results or None if error/timeout
         """
+        # Join all IOCs with newlines for submission
+        ioc_text = "\n".join(iocs)
+        
         log_verbose(
-            f"Submitting IOC '{ioc}' for analysis with {len(engines)} engine(s)..."
+            f"Submitting {len(iocs)} IOC(s) for analysis with {len(engines)} engine(s)..."
         )
 
-        analysis_id = self.analyze(ioc, engines, ignore_cache)
+        analysis_id = self.analyze(ioc_text, engines, ignore_cache)
         if not analysis_id:
             return None
 
@@ -318,6 +343,9 @@ class CyberBroClient:
 def read_iocs_from_file(filepath: Path) -> List[str]:
     """Read IOCs from a text file (one per line)"""
     try:
+        # Get absolute path for better error messages
+        abs_path = filepath.absolute()
+        
         with open(filepath, "r", encoding="utf-8") as f:
             # Read lines, strip whitespace, and filter out empty lines and comments
             iocs = [
@@ -325,8 +353,12 @@ def read_iocs_from_file(filepath: Path) -> List[str]:
                 for line in f
                 if line.strip() and not line.strip().startswith("#")
             ]
-        log_verbose(f"Read {len(iocs)} IOC(s) from {filepath}")
+        log_verbose(f"Read {len(iocs)} IOC(s) from {abs_path}")
         return iocs
+    except FileNotFoundError:
+        log_error(f"File not found: {filepath.absolute()}")
+        log_error(f"Current working directory: {Path.cwd()}")
+        sys.exit(1)
     except Exception as e:
         log_error(f"Failed to read IOCs from file {filepath}: {e}")
         sys.exit(1)
@@ -692,6 +724,16 @@ Examples:
         help="Module(s) to exclude from the search",
     )
     parser.add_argument(
+        "--include",
+        metavar="MODULES",
+        help="Comma-separated list of modules to include (overrides config.ini)",
+    )
+    parser.add_argument(
+        "--list-modules",
+        action="store_true",
+        help="List available modules from server and exit",
+    )
+    parser.add_argument(
         "--url", metavar="URL", help="Override CyberBro API URL from config.ini"
     )
     parser.add_argument(
@@ -732,6 +774,13 @@ Examples:
         help="Custom HTTP header in 'Name: Value' format (can be used multiple times)",
     )
     parser.add_argument(
+        "-C",
+        dest="working_dir",
+        type=Path,
+        metavar="DIR",
+        help=argparse.SUPPRESS,  # Hidden option used by wrapper script
+    )
+    parser.add_argument(
         "--output",
         "-o",
         type=Path,
@@ -752,12 +801,72 @@ Examples:
 
     args = parser.parse_args()
 
+    # Change to working directory if specified (used by wrapper script)
+    if hasattr(args, "working_dir") and args.working_dir:
+        try:
+            os.chdir(args.working_dir)
+            log_verbose(f"Changed working directory to: {args.working_dir}")
+        except Exception as e:
+            log_error(f"Failed to change directory to {args.working_dir}: {e}")
+
     # Load configuration first
     config = load_config(args.config)
 
     # Set global verbosity
     global VERBOSE
     VERBOSE = args.verbose or config.getboolean("cyberbro", "verbose", fallback=False)
+
+    # Handle --list-modules
+    if args.list_modules:
+        # Disable colors for list output unless explicitly enabled
+        use_colors = not args.no_colors and config.getboolean(
+            "cyberbro", "colors", fallback=True
+        )
+        if not use_colors:
+            Colors.disable()
+
+        api_url = args.url or config.get(
+            "cyberbro", "url", fallback="http://localhost:5000/api/"
+        )
+        verify_ssl = not config.getboolean("cyberbro", "insecure_tls", fallback=False)
+        
+        # Get proxy, auth, headers for connection
+        proxy = config.get("cyberbro", "proxy", fallback=None)
+        if proxy and not proxy.strip():
+            proxy = None
+        auth_user = config.get("cyberbro", "auth_user", fallback=None)
+        auth_pass = config.get("cyberbro", "auth_pass", fallback=None)
+        user_agent = config.get("cyberbro", "user_agent", fallback=None)
+        
+        custom_headers = {}
+        if config.has_option("cyberbro", "headers"):
+            headers_str = config.get("cyberbro", "headers")
+            if headers_str and headers_str.strip():
+                try:
+                    custom_headers = json.loads(headers_str)
+                except json.JSONDecodeError:
+                    pass
+        
+        client = CyberBroClient(
+            api_url, 300, verify_ssl, proxy, auth_user, auth_pass, user_agent, custom_headers
+        )
+        
+        server_modules = client.list_modules()
+        
+        if server_modules:
+            log_info(f"Available modules from server ({len(server_modules)}):")
+            for module in sorted(server_modules):
+                enabled = config.getboolean("modules", module, fallback=True)
+                status = f"{Colors.GREEN}enabled{Colors.RESET}" if enabled else f"{Colors.GRAY}disabled{Colors.RESET}"
+                print(f"  {module:<25} [{status}]")
+        else:
+            log_info(f"Available modules (local list - {len(CyberBroClient.ALL_MODULES)}):")
+            for module in sorted(CyberBroClient.ALL_MODULES):
+                enabled = config.getboolean("modules", module, fallback=True)
+                status = f"{Colors.GREEN}enabled{Colors.RESET}" if enabled else f"{Colors.GRAY}disabled{Colors.RESET}"
+                print(f"  {module:<25} [{status}]")
+        
+        sys.exit(0)
 
     # Collect IOCs from command line and/or file
     iocs = list(args.iocs) if args.iocs else []
@@ -854,7 +963,17 @@ Examples:
                 )
 
     # Get enabled modules
-    enabled_modules = get_enabled_modules(config, args.exclude)
+    if args.include:
+        # --include overrides config.ini
+        included_modules = [m.strip() for m in args.include.split(",") if m.strip()]
+        # Validate that included modules are valid
+        invalid_modules = [m for m in included_modules if m not in CyberBroClient.ALL_MODULES]
+        if invalid_modules:
+            log_warning(f"Unknown modules will be ignored: {', '.join(invalid_modules)}")
+        enabled_modules = [m for m in included_modules if m in CyberBroClient.ALL_MODULES]
+        log_verbose(f"Using --include: {', '.join(enabled_modules)}")
+    else:
+        enabled_modules = get_enabled_modules(config, args.exclude)
 
     if not enabled_modules:
         log_error("No modules enabled. Check your config.ini or --exclude options.")
@@ -877,27 +996,17 @@ Examples:
         custom_headers,
     )
 
-    all_results = []
-    failed_iocs = []
+    # Submit all IOCs in a single analysis request
+    log_verbose(f"Submitting {len(iocs)} IOC(s) in a single analysis request")
+    
+    results = client.search_ioc(iocs, enabled_modules, args.no_cache)
 
-    for idx, ioc in enumerate(iocs, 1):
-        if len(iocs) > 1:
-            log_verbose(f"\nProcessing IOC {idx}/{len(iocs)}: {ioc}")
-
-        results = client.search_ioc(ioc, enabled_modules, args.no_cache)
-
-        if results:
-            # If results is a list, extend all_results; otherwise append
-            if isinstance(results, list):
-                all_results.extend(results)
-            else:
-                all_results.append(results)
-        else:
-            failed_iocs.append(ioc)
-
-    if not all_results:
-        log_error("Failed to retrieve any results")
+    if not results:
+        log_error("Failed to retrieve results")
         sys.exit(1)
+
+    # Ensure results is a list
+    all_results = results if isinstance(results, list) else [results]
 
     # Save to file if requested
     if args.output:
@@ -921,13 +1030,7 @@ Examples:
         # ASCII table output (default)
         print(format_results_as_tables(all_results))
 
-    # Report any failures
-    if failed_iocs:
-        log_verbose(
-            f"\nFailed to analyze {len(failed_iocs)} IOC(s): {', '.join(failed_iocs)}"
-        )
-
-    sys.exit(0 if not failed_iocs else 1)
+    sys.exit(0)
 
 
 if __name__ == "__main__":
