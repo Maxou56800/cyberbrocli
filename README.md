@@ -11,6 +11,17 @@ A command-line interface for searching Indicators of Compromise (IOCs) using the
 - Bash shell installer included
 - JSON formatted results
 
+## Demo
+
+Display result in ASCII table format:
+
+![Table Output Demo](./img/demo_tor_ip.png)
+
+Search IP using bro CLI and display results in JSON format:
+
+![JSON Output Demo](./img/demo_tor_ip_json.png)
+
+
 ## Installation
 
 ### Prerequisites
