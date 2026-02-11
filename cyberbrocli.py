@@ -306,7 +306,7 @@ class CyberBroClient:
         """
         # Join all IOCs with newlines for submission
         ioc_text = "\n".join(iocs)
-        
+
         log_verbose(
             f"Submitting {len(iocs)} IOC(s) for analysis with {len(engines)} engine(s)..."
         )
@@ -345,7 +345,7 @@ def read_iocs_from_file(filepath: Path) -> List[str]:
     try:
         # Get absolute path for better error messages
         abs_path = filepath.absolute()
-        
+
         with open(filepath, "r", encoding="utf-8") as f:
             # Read lines, strip whitespace, and filter out empty lines and comments
             iocs = [
@@ -829,7 +829,7 @@ Examples:
             "cyberbro", "url", fallback="http://localhost:5000/api/"
         )
         verify_ssl = not config.getboolean("cyberbro", "insecure_tls", fallback=False)
-        
+
         # Get proxy, auth, headers for connection
         proxy = config.get("cyberbro", "proxy", fallback=None)
         if proxy and not proxy.strip():
@@ -837,7 +837,7 @@ Examples:
         auth_user = config.get("cyberbro", "auth_user", fallback=None)
         auth_pass = config.get("cyberbro", "auth_pass", fallback=None)
         user_agent = config.get("cyberbro", "user_agent", fallback=None)
-        
+
         custom_headers = {}
         if config.has_option("cyberbro", "headers"):
             headers_str = config.get("cyberbro", "headers")
@@ -846,26 +846,43 @@ Examples:
                     custom_headers = json.loads(headers_str)
                 except json.JSONDecodeError:
                     pass
-        
+
         client = CyberBroClient(
-            api_url, 300, verify_ssl, proxy, auth_user, auth_pass, user_agent, custom_headers
+            api_url,
+            300,
+            verify_ssl,
+            proxy,
+            auth_user,
+            auth_pass,
+            user_agent,
+            custom_headers,
         )
-        
+
         server_modules = client.list_modules()
-        
+
         if server_modules:
             log_info(f"Available modules from server ({len(server_modules)}):")
             for module in sorted(server_modules):
                 enabled = config.getboolean("modules", module, fallback=True)
-                status = f"{Colors.GREEN}enabled{Colors.RESET}" if enabled else f"{Colors.GRAY}disabled{Colors.RESET}"
+                status = (
+                    f"{Colors.GREEN}enabled{Colors.RESET}"
+                    if enabled
+                    else f"{Colors.GRAY}disabled{Colors.RESET}"
+                )
                 print(f"  {module:<25} [{status}]")
         else:
-            log_info(f"Available modules (local list - {len(CyberBroClient.ALL_MODULES)}):")
+            log_info(
+                f"Available modules (local list - {len(CyberBroClient.ALL_MODULES)}):"
+            )
             for module in sorted(CyberBroClient.ALL_MODULES):
                 enabled = config.getboolean("modules", module, fallback=True)
-                status = f"{Colors.GREEN}enabled{Colors.RESET}" if enabled else f"{Colors.GRAY}disabled{Colors.RESET}"
+                status = (
+                    f"{Colors.GREEN}enabled{Colors.RESET}"
+                    if enabled
+                    else f"{Colors.GRAY}disabled{Colors.RESET}"
+                )
                 print(f"  {module:<25} [{status}]")
-        
+
         sys.exit(0)
 
     # Collect IOCs from command line and/or file
@@ -967,10 +984,16 @@ Examples:
         # --include overrides config.ini
         included_modules = [m.strip() for m in args.include.split(",") if m.strip()]
         # Validate that included modules are valid
-        invalid_modules = [m for m in included_modules if m not in CyberBroClient.ALL_MODULES]
+        invalid_modules = [
+            m for m in included_modules if m not in CyberBroClient.ALL_MODULES
+        ]
         if invalid_modules:
-            log_warning(f"Unknown modules will be ignored: {', '.join(invalid_modules)}")
-        enabled_modules = [m for m in included_modules if m in CyberBroClient.ALL_MODULES]
+            log_warning(
+                f"Unknown modules will be ignored: {', '.join(invalid_modules)}"
+            )
+        enabled_modules = [
+            m for m in included_modules if m in CyberBroClient.ALL_MODULES
+        ]
         log_verbose(f"Using --include: {', '.join(enabled_modules)}")
     else:
         enabled_modules = get_enabled_modules(config, args.exclude)
@@ -998,7 +1021,7 @@ Examples:
 
     # Submit all IOCs in a single analysis request
     log_verbose(f"Submitting {len(iocs)} IOC(s) in a single analysis request")
-    
+
     results = client.search_ioc(iocs, enabled_modules, args.no_cache)
 
     if not results:
